@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nocturne — Night-Harvest Etna Rosso</title>
+<meta name="description" content="Nerello Mascalese picked between midnight and first light on the north face of Etna. Three releases a year, offered to the allocation list first." />
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Instrument+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+<!-- Tailwind (Play CDN, no build step) -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink:   '#0B0709',
+          wine:  '#7D1E33',
+          winedeep: '#43101E',
+          gold:  '#C9A45C',
+          bone:  '#EAE0D1',
+          smoke: '#8E8480',
+        },
+        fontFamily: {
+          display: ['Fraunces', 'Georgia', 'serif'],
+          body: ['"Instrument Sans"', 'system-ui', 'sans-serif'],
+          mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
+        },
+      },
+    },
+  };
+</script>
+
+<!-- GSAP + ScrollTrigger -->
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+
+<!-- Three.js via import map -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<style>
+  html { background: #0B0709; }
+  body {
+    background:
+      radial-gradient(1200px 800px at 50% 32%, rgba(125,30,51,0.16), transparent 65%),
+      radial-gradient(900px 600px at 80% 90%, rgba(201,164,92,0.05), transparent 60%),
+      #0B0709;
+  }
+  ::selection { background: #7D1E33; color: #EAE0D1; }
+
+  .grain {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    opacity: 0.045;
+  }
+
+  .rule-gold { background: linear-gradient(90deg, transparent, #C9A45C 30%, #C9A45C 70%, transparent); height: 1px; }
+
+  input:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 1px solid #C9A45C; outline-offset: 3px;
+  }
+
+  @keyframes drip { 0% { transform: scaleY(0); transform-origin: top } 50% { transform: scaleY(1); transform-origin: top } 51% { transform-origin: bottom } 100% { transform: scaleY(0); transform-origin: bottom } }
+  .scroll-line { animation: drip 2.6s cubic-bezier(.7,0,.3,1) infinite; }
+
+  .marq {
+    font-family: Fraunces, Georgia, serif; font-style: italic; font-weight: 300;
+    font-size: clamp(3.5rem, 9vw, 8rem); line-height: 1.1;
+    color: transparent; -webkit-text-stroke: 1px rgba(234,224,209,0.32);
+    display: inline-block; padding-right: 2rem;
+  }
+  .marq em { font-style: italic; color: #C9A45C; -webkit-text-stroke: 0; }
+
+  @media (pointer: fine) {
+    body, a, button, input { cursor: none; }
+  }
+  #cursor-dot, #cursor-ring { position: fixed; top: 0; left: 0; pointer-events: none; z-index: 100; border-radius: 9999px; }
+  #cursor-dot { width: 6px; height: 6px; background: #C9A45C; }
+  #cursor-ring { width: 34px; height: 34px; border: 1px solid rgba(201,164,92,0.5); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scroll-line { animation: none; transform: none; }
+  }
+</style>
+</head>
+
+<body class="font-body text-bone antialiased overflow-x-hidden">
+
+<!-- ===== HERO TITLE (sits BEHIND the bottle) ===== -->
+<div class="fixed inset-0 z-0 flex items-center justify-center pointer-events-none" id="hero-title" aria-hidden="true">
+  <h1 id="hero-word" class="font-display italic font-light tracking-tight leading-none text-bone select-none overflow-hidden"
+      style="font-size: clamp(4.5rem, 15.5vw, 15rem);">
+    Nocturne
+  </h1>
+</div>
+
+<!-- ===== 3D CANVAS ===== -->
+<canvas id="stage" class="fixed inset-0 z-10 w-full h-full pointer-events-none"></canvas>
+
+<!-- Rotating moonlight ring around the bottle -->
+<div id="ring" class="fixed inset-0 z-20 flex items-center justify-center pointer-events-none" aria-hidden="true">
+  <svg viewBox="0 0 400 400" class="w-[74vmin] h-[74vmin] animate-[spin_50s_linear_infinite]">
+    <defs><path id="circ" d="M200,200 m-162,0 a162,162 0 1,1 324,0 a162,162 0 1,1 -324,0"/></defs>
+    <text font-size="12.5" letter-spacing="7" fill="#C9A45C" opacity="0.5" style="font-family:'IBM Plex Mono',monospace">
+      <textPath href="#circ">PICKED BY MOONLIGHT · NERELLO MASCALESE · ETNA NORD · HARVEST 00:00 — 05:00 ·&#160;</textPath>
+    </text>
+  </svg>
+</div>
+
+<!-- Wine flood — the screen fills with the glass during terroir -->
+<div id="flood" class="fixed inset-0 z-[5] pointer-events-none" style="opacity:0; background: radial-gradient(120% 100% at 50% 45%, #5A0F1F 0%, #30070F 55%, #150308 100%);"></div>
+
+<!-- Dawn — the horizon warms as the clock reaches first light -->
+<div id="dawn" class="fixed inset-0 z-[4] pointer-events-none" style="opacity:0; background: linear-gradient(to top, rgba(224,146,60,0.50) 0%, rgba(125,45,50,0.28) 38%, transparent 72%);"></div>
+
+<!-- Custom cursor -->
+<div id="cursor-dot" class="hidden md:block"></div>
+<div id="cursor-ring" class="hidden md:block"></div>
+
+<!-- Dim veil between bottle and copy (driven by scroll) -->
+<div id="veil" class="fixed inset-0 z-20 bg-ink pointer-events-none" style="opacity:0"></div>
+
+<!-- Film grain -->
+<div class="grain fixed inset-0 z-50 pointer-events-none"></div>
+
+<!-- ===== NAV ===== -->
+<header class="fixed top-0 inset-x-0 z-40 flex items-center justify-between px-6 md:px-12 py-6">
+  <a href="#" class="font-display text-lg tracking-[0.35em] uppercase">Nocturne</a>
+  <!-- Night clock — ticks forward as you scroll -->
+  <div class="absolute left-1/2 -translate-x-1/2 hidden sm:flex items-baseline gap-3" aria-hidden="true">
+    <span class="w-1.5 h-1.5 rounded-full bg-gold/80 self-center"></span>
+    <span id="clock" class="font-mono text-sm tracking-[0.3em] text-gold tabular-nums">23:58</span>
+  </div>
+  <div class="flex items-center gap-8">
+    <span class="hidden md:inline font-mono text-[11px] tracking-widest text-smoke">EST. 1998 · ETNA NORD</span>
+    <a href="#allocation" class="pointer-events-auto font-mono text-[11px] tracking-widest uppercase border border-gold/40 text-gold px-4 py-2 hover:bg-gold hover:text-ink transition-colors">
+      Allocation
+    </a>
+  </div>
+</header>
+
+<!-- ===== SCROLL CONTENT ===== -->
+<main id="content" class="relative z-30">
+
+  <!-- 01 · HERO -->
+  <section class="min-h-screen flex flex-col justify-end px-6 md:px-12 pb-14">
+    <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-10" data-reveal>
+      <div class="max-w-md">
+        <p class="font-mono text-[11px] tracking-[0.3em] text-gold mb-4">23:58 — CONTRADA RAMPANTE, ETNA NORD</p>
+        <p class="text-smoke text-base md:text-lg leading-relaxed">
+          Nerello Mascalese cut between midnight and first light — when the fruit is cold,
+          the acid holds, and the volcano sleeps.
+        </p>
+      </div>
+      <div class="flex items-center gap-4 text-smoke">
+        <span class="font-mono text-[11px] tracking-[0.3em] uppercase">The cellar is below</span>
+        <span class="w-px h-14 bg-gold/50 overflow-hidden inline-block relative">
+          <span class="scroll-line absolute inset-0 bg-gold block"></span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 · NIGHT HARVEST — text left, bottle drifts right -->
+  <section class="min-h-screen flex items-center px-6 md:px-12">
+    <div class="max-w-lg" data-reveal>
+      <p class="font-mono text-[11px] tracking-[0.3em] text-gold mb-6">01:26 · THE NIGHT HARVEST</p>
+      <h2 class="font-display font-light text-5xl md:text-7xl leading-[1.02] mb-8">Cold fruit,<br /><span class="italic text-gold">quiet hands.</span></h2>
+      <p class="text-smoke leading-relaxed mb-8">
+        Day heat on Etna will cook a berry before the press ever sees it. So we don't pick in the day.
+        Crews walk in at midnight with headlamps and cut until dawn: fruit comes off the vine at 9&nbsp;°C,
+        skins taut, nothing bruised, nothing oxidised. What daylight takes, the night gives back.
+      </p>
+      <p class="font-mono text-[11px] tracking-[0.25em] text-smoke/70">PICK WINDOW 00:00–05:00 · FRUIT TEMP 9 °C</p>
+    </div>
+  </section>
+
+  <!-- 03 · TERROIR — text right, bottle drifts left, ember rim light -->
+  <section class="min-h-screen flex items-center justify-end px-6 md:px-12">
+    <div class="max-w-lg" data-reveal>
+      <p class="font-mono text-[11px] tracking-[0.3em] text-gold mb-6">02:54 · TERROIR</p>
+      <h2 class="font-display font-light text-5xl md:text-7xl leading-[1.02] mb-8">Raised on a<br /><span class="italic text-gold">sleeping volcano.</span></h2>
+      <p class="text-bone/70 leading-relaxed mb-10">
+        Sixty-two-year-old vines rooted in black basalt and ash, 640 metres up the north face.
+        The soil drains fast and gives nothing away — small berries, thick skins, and a mineral
+        line no cellar could fake.
+      </p>
+      <dl class="grid grid-cols-2 gap-px bg-bone/10 border border-bone/10">
+        <div class="bg-black/35 p-5"><dt class="font-mono text-[10px] tracking-[0.25em] text-smoke/60 mb-2">ELEVATION</dt><dd class="font-display text-2xl">640 m</dd></div>
+        <div class="bg-black/35 p-5"><dt class="font-mono text-[10px] tracking-[0.25em] text-smoke/60 mb-2">SOIL</dt><dd class="font-display text-2xl">Basalt · ash</dd></div>
+        <div class="bg-black/35 p-5"><dt class="font-mono text-[10px] tracking-[0.25em] text-smoke/60 mb-2">VINES</dt><dd class="font-display text-2xl">62 yrs</dd></div>
+        <div class="bg-black/35 p-5"><dt class="font-mono text-[10px] tracking-[0.25em] text-smoke/60 mb-2">YIELD</dt><dd class="font-display text-2xl">22 hl/ha</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- 04 · VINTAGE — bottle close-up, label to camera -->
+  <section class="min-h-screen flex items-center px-6 md:px-12">
+    <div class="max-w-lg" data-reveal>
+      <p class="font-mono text-[11px] tracking-[0.3em] text-gold mb-6">04:22 · VINTAGE 2022</p>
+      <h2 class="font-display font-light text-5xl md:text-7xl leading-[1.02] mb-8">What the<br /><span class="italic text-gold">night kept.</span></h2>
+      <p class="text-smoke leading-relaxed mb-8">
+        Sour cherry, blood orange, crushed stone. Tannins like fine grit and a saline finish
+        that asks for another hour. 1,940 bottles, unfined and unfiltered.
+      </p>
+      <p class="font-mono text-[11px] tracking-[0.25em] text-smoke/70">13.1% ABV · WHOLE-CLUSTER · 14 MO. NEUTRAL OAK</p>
+    </div>
+  </section>
+
+  <!-- Marquee — outlined type, speed tied to scroll velocity -->
+  <section class="relative py-16 overflow-hidden" aria-hidden="true">
+    <div class="-rotate-2">
+      <div id="marquee" class="whitespace-nowrap will-change-transform">
+        <span class="marq">Nocturne · Etna Rosso · <em>2022</em> · picked by moonlight ·&nbsp;</span><span class="marq">Nocturne · Etna Rosso · <em>2022</em> · picked by moonlight ·&nbsp;</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 · ALLOCATION -->
+  <section id="allocation" class="min-h-screen flex flex-col items-center justify-center text-center px-6">
+    <div class="max-w-xl w-full" data-reveal>
+      <p class="font-mono text-[11px] tracking-[0.3em] text-gold mb-6">05:51 · FIRST LIGHT</p>
+      <h2 class="font-display font-light text-5xl md:text-7xl leading-[1.02] mb-8">Allocation opens<br /><span class="italic text-gold">at first light.</span></h2>
+      <p class="text-smoke leading-relaxed mb-12">
+        Three releases a year, offered to the list before anyone else.
+        No storefront. No restock.
+      </p>
+      <form class="flex flex-col sm:flex-row gap-3 max-w-md mx-auto" onsubmit="event.preventDefault(); this.querySelector('button').textContent='Requested — check your inbox';">
+        <label class="sr-only" for="email">Email address</label>
+        <input id="email" type="email" required placeholder="you@example.com"
+               class="flex-1 bg-transparent border border-bone/25 px-5 py-3.5 text-bone placeholder:text-smoke/50 font-body text-sm" />
+        <button type="submit"
+                class="bg-gold text-ink font-mono text-[11px] tracking-[0.2em] uppercase px-7 py-3.5 hover:bg-bone transition-colors">
+          Request allocation
+        </button>
+      </form>
+      <div class="rule-gold w-48 mx-auto mt-20 mb-6"></div>
+      <p class="font-mono text-[10px] tracking-[0.25em] text-smoke/50">© 2026 NOCTURNE · CASTIGLIONE DI SICILIA · DRINK RESPONSIBLY</p>
+    </div>
+  </section>
+
+</main>
+
+<!-- ===== 3D SCENE ===== -->
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RectAreaLightHelper } from 'three/addons/helpers/RectAreaLightHelper.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+
+const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas = document.getElementById('stage');
+const veil = document.getElementById('veil');
+const flood = document.getElementById('flood');
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+} catch (e) {
+  canvas.remove(); // no WebGL — page still reads fine
+}
+
+if (renderer) {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  RectAreaLightUniformsLib.init();
+
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+  const camera = new THREE.PerspectiveCamera(32, window.innerWidth / window.innerHeight, 0.1, 60);
+  camera.position.set(0, 0.35, 7.4);
+  camera.lookAt(0, 0, 0);
+
+  // ---------- Bottle ----------
+  // outer = scroll transforms · floater = idle motion · bottle = geometry (base at y0, recentred)
+  const outer = new THREE.Group();
+  const floater = new THREE.Group();
+  const bottle = new THREE.Group();
+  bottle.position.y = -1.62;
+  floater.add(bottle);
+  outer.add(floater);
+  scene.add(outer);
+
+  const P = (x, y) => new THREE.Vector2(x, y);
+  // Burgundy-style profile: punt → base → body → sloped shoulder → neck → lip
+  const profile = [
+    P(0.00, 0.30), P(0.16, 0.24), P(0.30, 0.10), P(0.365, 0.03),
+    P(0.40, 0.05), P(0.42, 0.16), P(0.425, 0.55), P(0.425, 1.55),
+    P(0.42, 1.72), P(0.40, 1.88), P(0.35, 2.05), P(0.28, 2.22),
+    P(0.21, 2.38), P(0.165, 2.52), P(0.14, 2.66), P(0.13, 2.82),
+    P(0.127, 3.02), P(0.14, 3.06), P(0.145, 3.17), P(0.12, 3.19),
+  ];
+
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: 0x101d0c,            // antique olive glass
+    roughness: 0.06,
+    metalness: 0,
+    transmission: 0.5,
+    thickness: 0.9,
+    ior: 1.5,
+    clearcoat: 0.7,
+    clearcoatRoughness: 0.12,
+    envMapIntensity: 1.3,
+  });
+  bottle.add(new THREE.Mesh(new THREE.LatheGeometry(profile, 96), glass));
+
+  // Wine inside — fills to the shoulder
+  const wineProfile = profile
+    .filter(p => p.y < 2.1)
+    .map(p => P(Math.max(p.x * 0.9, 0), p.y * 0.98 + 0.02));
+  wineProfile.push(P(0.28, 2.02), P(0.0, 2.02));
+  const wine = new THREE.MeshPhysicalMaterial({
+    color: 0x2a060e, roughness: 0.25, metalness: 0,
+    transmission: 0.12, thickness: 1.5, envMapIntensity: 0.6,
+  });
+  bottle.add(new THREE.Mesh(new THREE.LatheGeometry(wineProfile, 64), wine));
+
+  // Foil capsule over the neck
+  const capsule = [
+    P(0.150, 2.58), P(0.152, 2.66), P(0.14, 2.86), P(0.135, 3.04),
+    P(0.152, 3.08), P(0.157, 3.20), P(0.10, 3.235), P(0.0, 3.24),
+  ];
+  const foil = new THREE.MeshStandardMaterial({
+    color: 0x481120, metalness: 0.85, roughness: 0.32, envMapIntensity: 1.1,
+  });
+  bottle.add(new THREE.Mesh(new THREE.LatheGeometry(capsule, 64), foil));
+
+  // Gold ring at capsule base
+  const ring = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.156, 0.156, 0.035, 64, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0xc9a45c, metalness: 0.9, roughness: 0.25 })
+  );
+  ring.position.y = 2.60;
+  bottle.add(ring);
+
+  // ---------- Label (canvas texture) ----------
+  const labelCanvas = document.createElement('canvas');
+  labelCanvas.width = 1024; labelCanvas.height = 1024;
+  const lctx = labelCanvas.getContext('2d');
+
+  function drawLabel() {
+    const c = lctx, W = 1024, H = 1024;
+    c.fillStyle = '#EDE4D1'; c.fillRect(0, 0, W, H);
+    // subtle paper tone
+    const g = c.createLinearGradient(0, 0, W, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0.10)'); g.addColorStop(0.5, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.10)');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    // double rule frame
+    c.strokeStyle = '#43101E'; c.lineWidth = 6; c.strokeRect(48, 48, W - 96, H - 96);
+    c.lineWidth = 2; c.strokeRect(72, 72, W - 144, H - 144);
+    c.textAlign = 'center'; c.fillStyle = '#2B1015';
+    // moon mark
+    c.beginPath(); c.arc(W / 2, 210, 46, 0, Math.PI * 2); c.fillStyle = '#C9A45C'; c.fill();
+    c.beginPath(); c.arc(W / 2 + 26, 196, 42, 0, Math.PI * 2); c.fillStyle = '#EDE4D1'; c.fill();
+    // wordmark
+    c.fillStyle = '#2B1015';
+    c.font = 'italic 300 128px Fraunces, Georgia, serif';
+    c.fillText('Nocturne', W / 2, 430);
+    c.font = '500 34px "IBM Plex Mono", monospace';
+    c.fillStyle = '#43101E';
+    c.fillText('E T N A   R O S S O   D O C', W / 2, 520);
+    // vintage
+    c.font = '300 190px Fraunces, Georgia, serif';
+    c.fillStyle = '#7D1E33';
+    c.fillText('2022', W / 2, 760);
+    c.font = '400 26px "IBM Plex Mono", monospace';
+    c.fillStyle = '#5a4f45';
+    c.fillText('NERELLO MASCALESE · PICKED 00:00–05:00', W / 2, 850);
+    labelTex.needsUpdate = true;
+  }
+
+  const labelTex = new THREE.CanvasTexture(labelCanvas);
+  labelTex.colorSpace = THREE.SRGBColorSpace;
+  labelTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+  const labelArc = 2.1;
+  const label = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.432, 0.432, 0.72, 96, 1, true, -labelArc / 2, labelArc),
+    new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.82, metalness: 0 })
+  );
+  label.position.y = 0.98;
+  bottle.add(label);
+
+  drawLabel();
+  document.fonts.ready.then(drawLabel);
+
+  // ---------- Soft studio lighting ----------
+  const key = new THREE.RectAreaLight(0xfff1dc, 7, 3.2, 5.0);   // warm softbox, camera-left
+  key.position.set(-4.2, 2.6, 3.4); key.lookAt(0, 0, 0);
+  scene.add(key);
+
+  const fill = new THREE.RectAreaLight(0xd8e2ee, 1.6, 4.0, 4.0); // cool fill, camera-right
+  fill.position.set(4.4, 0.6, 2.6); fill.lookAt(0, 0, 0);
+  scene.add(fill);
+
+  const rim = new THREE.SpotLight(0xcfd8e6, 60, 0, Math.PI / 5, 0.5); // moon-silver rim
+  rim.position.set(1.5, 4.5, -5.5); rim.target = outer;
+  scene.add(rim);
+
+  scene.add(new THREE.AmbientLight(0x1a0d12, 2.2));
+
+  // ---------- Dust motes ----------
+  const N = 160;
+  const pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    pos[i * 3] = (Math.random() - 0.5) * 10;
+    pos[i * 3 + 1] = (Math.random() - 0.5) * 7;
+    pos[i * 3 + 2] = (Math.random() - 0.5) * 5 - 1;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({
+    color: 0xc9a45c, size: 0.022, transparent: true, opacity: 0.35,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  scene.add(dust);
+
+  // ---------- Moon — arcs across the night as you scroll, sets by dawn ----------
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = glowCanvas.height = 128;
+  const gctx = glowCanvas.getContext('2d');
+  const gg = gctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gg.addColorStop(0, 'rgba(245,238,224,0.85)');
+  gg.addColorStop(0.35, 'rgba(245,238,224,0.25)');
+  gg.addColorStop(1, 'rgba(245,238,224,0)');
+  gctx.fillStyle = gg; gctx.fillRect(0, 0, 128, 128);
+
+  const moon = new THREE.Group();
+  const moonBall = new THREE.Mesh(
+    new THREE.SphereGeometry(0.30, 48, 48),
+    new THREE.MeshBasicMaterial({ color: 0xf2ead9, transparent: true })
+  );
+  const moonGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(glowCanvas), transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  moonGlow.scale.setScalar(2.2);
+  moon.add(moonBall, moonGlow);
+  moon.position.set(-3.2, 2.9, -5.5);
+  scene.add(moon);
+
+  // ---------- Scroll choreography ----------
+  gsap.registerPlugin(ScrollTrigger);
+
+  // state tweened by GSAP, applied each frame (lets us clamp x on narrow screens)
+  const state = { x: 0, y: 0, z: 0, ry: 0.35, rz: 0, s: 1, veil: 0, ember: 0, flood: 0, moonT: 0, dawn: 0 };
+  const emberCol = new THREE.Color(0xff7a3c);
+  const moonCol = new THREE.Color(0xcfd8e6);
+  const dustGold = new THREE.Color(0xc9a45c);
+  const dustSediment = new THREE.Color(0xff4d5e);
+
+  const tl = gsap.timeline({
+    defaults: { ease: 'power2.inOut', duration: 1 },
+    scrollTrigger: { trigger: '#content', start: 'top top', end: 'bottom bottom', scrub: 1 },
+  });
+  // hero → harvest: bottle carried right, tipped like a pour
+  tl.to(state, { x: 1.55, ry: 2.3, rz: -0.42 }, 0);
+  // harvest → terroir: DIVE INTO THE GLASS — bottle swells, screen floods garnet
+  tl.to(state, { x: -0.5, y: -0.5, z: 3.3, s: 1.9, ry: 4.4, rz: 0.22, ember: 1, flood: 1 }, 1);
+  // terroir → vintage: surface again, label square to camera
+  tl.to(state, { x: 0.95, y: 0, z: 1.7, s: 1, ry: Math.PI * 2, rz: 0, ember: 0, flood: 0 }, 2);
+  // vintage → allocation: recede behind veil, dawn breaks
+  tl.to(state, { x: 0, y: 0.35, z: -1.6, ry: 8.1, s: 0.96, veil: 0.55, dawn: 1 }, 3);
+
+  // night clock: 23:58 → 05:51 across the whole scroll
+  const clockEl = document.getElementById('clock');
+  ScrollTrigger.create({
+    trigger: '#content', start: 'top top', end: 'bottom bottom',
+    onUpdate: self => {
+      const m = (1438 + self.progress * 353) % 1440;
+      clockEl.textContent =
+        String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.floor(m % 60)).padStart(2, '0');
+      state.moonT = self.progress;
+    },
+  });
+
+  // marquee: perpetual drift, speed swells with scroll velocity
+  const marqueeTween = prefersReduced ? null : gsap.to('#marquee', { xPercent: -50, repeat: -1, duration: 26, ease: 'none' });
+  if (marqueeTween) {
+    ScrollTrigger.create({
+      onUpdate: self => {
+        const v = Math.min(6, 1 + Math.abs(self.getVelocity()) / 600);
+        gsap.to(marqueeTween, { timeScale: v, duration: 0.4, overwrite: true });
+      },
+    });
+  }
+
+  gsap.utils.toArray('[data-reveal]').forEach(el => {
+    gsap.from(el, {
+      y: prefersReduced ? 0 : 44, opacity: 0, duration: 1.1, ease: 'power3.out',
+      scrollTrigger: { trigger: el, start: 'top 78%' },
+    });
+  });
+
+  // hero title + moonlight ring fade out as bottle departs
+  gsap.to(['#hero-title', '#ring'], {
+    opacity: 0, ease: 'none',
+    scrollTrigger: { trigger: '#content', start: 'top top', end: '30% top', scrub: true },
+  });
+
+  // hero entrance: letters rise, ring breathes in
+  const heroWord = document.getElementById('hero-word');
+  heroWord.innerHTML = heroWord.textContent.trim().split('')
+    .map(ch => `<span class="inline-block will-change-transform">${ch}</span>`).join('');
+  if (!prefersReduced) {
+    gsap.from('#hero-word span', {
+      yPercent: 118, duration: 1.3, stagger: 0.055, ease: 'power4.out', delay: 0.25,
+    });
+    gsap.from('#ring svg', { scale: 0.85, opacity: 0, duration: 2.2, ease: 'power2.out', delay: 0.6 });
+    gsap.from(bottle.position, { y: -4.4, duration: 1.8, ease: 'power3.out', delay: 0.1 });
+  }
+
+  // ---------- Render loop ----------
+  const clock = new THREE.Clock();
+  let xFactor = 1;
+  function layout() {
+    const a = window.innerWidth / window.innerHeight;
+    xFactor = Math.min(1, a / 1.5);            // pull bottle toward centre on narrow screens
+    camera.aspect = a;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+  window.addEventListener('resize', layout);
+  layout();
+
+  const narrow = () => window.innerWidth / window.innerHeight < 1;
+
+  // pointer parallax (desktop only)
+  const ptr = { x: 0, y: 0, cx: 0, cy: 0 };
+  if (window.matchMedia('(pointer: fine)').matches && !prefersReduced) {
+    window.addEventListener('pointermove', e => {
+      ptr.x = (e.clientX / window.innerWidth - 0.5) * 2;
+      ptr.y = (e.clientY / window.innerHeight - 0.5) * 2;
+    });
+  }
+
+  const dawnEl = document.getElementById('dawn');
+  const dawnRim = new THREE.Color(0xffb45e);
+
+  renderer.setAnimationLoop(() => {
+    const t = clock.getElapsedTime();
+
+    ptr.cx += (ptr.x - ptr.cx) * 0.04;
+    ptr.cy += (ptr.y - ptr.cy) * 0.04;
+
+    const nr = narrow();
+    outer.position.set(state.x * xFactor, state.y + (nr ? 0.45 : 0), state.z);
+    outer.rotation.set(ptr.cy * 0.06, state.ry + ptr.cx * 0.12, state.rz);
+    outer.scale.setScalar(state.s * (nr ? 0.78 : 1));
+    camera.position.x = ptr.cx * 0.22;
+    camera.position.y = 0.35 - ptr.cy * 0.14;
+    camera.lookAt(0, 0, 0);
+
+    if (!prefersReduced) {
+      floater.position.y = Math.sin(t * 0.8) * 0.05;
+      floater.rotation.z = Math.sin(t * 0.5) * 0.02;
+      dust.rotation.y = t * 0.02;
+    }
+
+    // moon: arc across the sky, hide inside the glass, set at dawn
+    const mt = state.moonT;
+    moon.position.x = -3.2 + mt * 6.6;
+    moon.position.y = 2.9 - 2.4 * mt * mt + Math.sin(t * 0.6) * 0.03;
+    const moonVis = Math.max(0, (1 - state.flood) * (1 - state.dawn * 1.4));
+    moonBall.material.opacity = moonVis;
+    moonGlow.material.opacity = moonVis * 0.9;
+
+    renderer.toneMappingExposure = 1.15 + state.dawn * 0.3;
+    dawnEl.style.opacity = state.dawn;
+
+    rim.color.copy(moonCol).lerp(emberCol, state.ember).lerp(dawnRim, state.dawn);
+    rim.intensity = 60 + state.ember * 50 + state.dawn * 40;
+
+    // sediment: dust reddens, thickens and stirs while inside the glass
+    dust.material.color.copy(dustGold).lerp(dustSediment, state.flood);
+    dust.material.size = 0.022 + state.flood * 0.028;
+    dust.material.opacity = 0.35 + state.flood * 0.35;
+    if (!prefersReduced) dust.rotation.y += state.flood * 0.004;
+
+    flood.style.opacity = state.flood * 0.9;
+    veil.style.opacity = Math.min(0.8, state.veil + (narrow() ? 0.30 : 0));
+
+    renderer.render(scene, camera);
+  });
+}
+
+// ---------- Custom cursor (desktop) ----------
+if (window.matchMedia('(pointer: fine)').matches) {
+  const dot = document.getElementById('cursor-dot');
+  const ringEl = document.getElementById('cursor-ring');
+  const c = { x: -100, y: -100, rx: -100, ry: -100 };
+  window.addEventListener('pointermove', e => { c.x = e.clientX; c.y = e.clientY; });
+  gsap.ticker.add(() => {
+    c.rx += (c.x - c.rx) * 0.16;
+    c.ry += (c.y - c.ry) * 0.16;
+    dot.style.transform = `translate(${c.x - 3}px, ${c.y - 3}px)`;
+    ringEl.style.transform = `translate(${c.rx - 17}px, ${c.ry - 17}px) scale(${ringEl.dataset.hot ? 1.7 : 1})`;
+  });
+  document.querySelectorAll('a, button, input').forEach(el => {
+    el.addEventListener('pointerenter', () => ringEl.dataset.hot = '1');
+    el.addEventListener('pointerleave', () => delete ringEl.dataset.hot);
+  });
+}
+</script>
+</body>
+</html>
